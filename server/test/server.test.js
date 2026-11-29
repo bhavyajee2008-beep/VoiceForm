@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createApp, resolveQrBaseUrl } from '../index.js';
 import { isHindiOrEnglishOnly, normalizeDateExpression, normalizeMathExpression, normalizePhoneNumber, transcribeWithGroq } from '../whisper.js';
 import { convertFormToHighResImages, parseFormWithGemini, askGeminiHelp, getFieldPlacementsWithGemini } from '../gemini.js';
+import { extractFormId } from '../../client/src/utils/formLink.js';
 import * as mupdf from 'mupdf';
 
 describe('VoiceForm API', () => {
@@ -489,5 +490,17 @@ describe('VoiceForm API', () => {
     } finally {
       process.env.GEMINI_API_KEY = prevGemini;
     }
+  });
+
+  it('extractFormId parses full URLs, relative paths, and bare IDs while rejecting invalid links', () => {
+    assert.equal(extractFormId('https://voiceform.up.railway.app/apply/form-1a2b3c4d'), 'form-1a2b3c4d');
+    assert.equal(extractFormId('http://localhost:5173/apply/demo-citizen-kyc/'), 'demo-citizen-kyc');
+    assert.equal(extractFormId('https://example.com/apply/form-xyz?source=qr#top'), 'form-xyz');
+    assert.equal(extractFormId('voiceform.up.railway.app/apply/form-99aa'), 'form-99aa');
+    assert.equal(extractFormId('/apply/form-12345'), 'form-12345');
+    assert.equal(extractFormId('demo-citizen-kyc'), 'demo-citizen-kyc');
+    assert.equal(extractFormId(''), null);
+    assert.equal(extractFormId('   '), null);
+    assert.equal(extractFormId('https://google.com/search'), null);
   });
 });

@@ -349,8 +349,8 @@ export async function createApp({ dbPath } = {}) {
   if (fs.existsSync(CLIENT_DIST_DIR)) {
     app.use(express.static(CLIENT_DIST_DIR));
 
-    // Explicit SPA route for QR-scanned applicant links
-    app.get('/apply/:formId', (_req, res) => {
+    // Explicit SPA routes for applicant link entry and QR-scanned applicant links
+    app.get(['/apply', '/apply/:formId'], (_req, res) => {
       res.sendFile(path.join(CLIENT_DIST_DIR, 'index.html'));
     });
 

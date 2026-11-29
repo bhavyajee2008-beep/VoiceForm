@@ -21,7 +21,7 @@ export default function Navbar({ showAdminNav = false }) {
       </Link>
 
       <nav className="nav-center" aria-label="Primary">
-        <Link to="/apply/demo-citizen-kyc" className="nav-link">
+        <Link to="/apply" className="nav-link">
           Fill a Form
         </Link>
         {isLoggedIn && (

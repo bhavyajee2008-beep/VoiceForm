@@ -23,7 +23,7 @@ export default function LandingPage() {
               <span>Institution Login</span>
               <ArrowRight size={18} />
             </Link>
-            <Link to="/apply/demo-citizen-kyc" className="btn btn-outline btn-xl">
+            <Link to="/apply" className="btn btn-outline btn-xl">
               <Mic size={18} />
               <span>Fill a Form</span>
             </Link>
