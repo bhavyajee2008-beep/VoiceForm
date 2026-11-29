@@ -5,6 +5,7 @@ import Navbar from '../components/Navbar';
 import QRCodeCard from '../components/QRCodeCard';
 import { api, getAdminToken, setAdminToken } from '../api/client';
 import { downloadSubmissionPdf } from '../utils/pdf';
+import { resolveClientQrBaseUrl } from '../utils/qrUrl';
 
 export default function FormDetailPage() {
   const { formId } = useParams();
@@ -27,7 +28,7 @@ export default function FormDetailPage() {
         const res = await api.listFormSubmissions(formId);
         setForm(res.form);
         setSubmissions(res.submissions || []);
-        setQrBaseUrl(res.qrBaseUrl || '');
+        setQrBaseUrl(resolveClientQrBaseUrl(res.qrBaseUrl, window.location.origin));
       } catch (err) {
         if (err.status === 401) {
           setAdminToken('');

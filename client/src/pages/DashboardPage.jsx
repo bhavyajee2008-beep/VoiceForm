@@ -13,6 +13,7 @@ import {
 import Navbar from '../components/Navbar';
 import QRCodeCard from '../components/QRCodeCard';
 import { api, getAdminToken, setAdminToken } from '../api/client';
+import { resolveClientQrBaseUrl } from '../utils/qrUrl';
 
 const QUESTION_TYPES = [
   { value: 'text', label: 'Voice Text' },
@@ -28,6 +29,7 @@ export default function DashboardPage() {
   const navigate = useNavigate();
   const [forms, setForms] = useState([]);
   const [health, setHealth] = useState(null);
+  const [serverQrBaseUrl, setServerQrBaseUrl] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -43,6 +45,7 @@ export default function DashboardPage() {
     try {
       const [formsRes, healthRes] = await Promise.all([api.listForms(), api.health()]);
       setForms(formsRes.forms || []);
+      setServerQrBaseUrl(formsRes.qrBaseUrl || healthRes?.qrBaseUrl || '');
       setHealth(healthRes);
     } catch (err) {
       if (err.status === 401) {
@@ -158,7 +161,10 @@ export default function DashboardPage() {
     }
   };
 
-  const qrBaseUrl = health?.qrBaseUrl || health?.publicBaseUrl || window.location.origin;
+  const qrBaseUrl = resolveClientQrBaseUrl(
+    serverQrBaseUrl || health?.qrBaseUrl || health?.publicBaseUrl,
+    window.location.origin
+  );
 
   return (
     <div className="app-shell">
@@ -173,7 +179,7 @@ export default function DashboardPage() {
             </p>
           </div>
 
-          {health?.qrBaseUrl && (
+          {qrBaseUrl && (
             <span className="badge">
               QR Base: {qrBaseUrl}
             </span>

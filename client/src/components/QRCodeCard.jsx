@@ -1,13 +1,13 @@
 import { useRef, useState } from 'react';
 import { QRCodeCanvas } from 'qrcode.react';
 import { Copy, Check, Download, ExternalLink } from 'lucide-react';
+import { resolveClientQrBaseUrl } from '../utils/qrUrl';
 
 export default function QRCodeCard({ formId, formTitle, baseUrl }) {
   const qrWrapRef = useRef(null);
   const [copied, setCopied] = useState(false);
 
-  // Server's qrBaseUrl is the single source of truth; fallback to current origin
-  const effectiveBase = (baseUrl || window.location.origin).replace(/\/+$/, '');
+  const effectiveBase = resolveClientQrBaseUrl(baseUrl, window.location.origin);
   const applyUrl = `${effectiveBase}/apply/${formId}`;
 
   const handleCopy = async () => {

@@ -35,15 +35,39 @@ const CLIENT_DIST_DIR = path.resolve(__dirname, '..', 'client', 'dist');
 fs.mkdirSync(APPLICANT_UPLOADS_DIR, { recursive: true });
 fs.mkdirSync(FORM_TEMPLATES_DIR, { recursive: true });
 
-export function resolveQrBaseUrl() {
+function isLocalHostname(hostname = '') {
+  const clean = String(hostname || '').trim().toLowerCase().split(':')[0];
+  return !clean || clean === 'localhost' || clean === '127.0.0.1' || clean === '0.0.0.0';
+}
+
+export function resolveQrBaseUrl(req = null) {
   const port = Number(process.env.PORT) || 3001;
+
+  // 1. Explicit PUBLIC_URL (e.g. Railway PUBLIC_URL=https://voiceform-production-c1165b3d.up.railway.app)
   const publicUrl = (process.env.PUBLIC_URL || '').trim();
   if (publicUrl) {
     if (/^https?:\/\//i.test(publicUrl)) return publicUrl.replace(/\/+$/, '');
-    const clean = publicUrl.replace(/\/+$/, '');
-    return `https://${clean}`;
+    return `https://${publicUrl.replace(/\/+$/, '')}`;
   }
 
+  // 2. Railway's automatically injected public domain, if present
+  const railwayDomain = (process.env.RAILWAY_PUBLIC_DOMAIN || '').trim();
+  if (railwayDomain && !isLocalHostname(railwayDomain)) {
+    return /^https?:\/\//i.test(railwayDomain)
+      ? railwayDomain.replace(/\/+$/, '')
+      : `https://${railwayDomain.replace(/\/+$/, '')}`;
+  }
+
+  // 3. Incoming non-localhost request host (works automatically behind proxies)
+  if (req && typeof req.get === 'function') {
+    const forwardedHost = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+    if (forwardedHost && !isLocalHostname(forwardedHost)) {
+      const proto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
+      return `${proto}://${forwardedHost}`.replace(/\/+$/, '');
+    }
+  }
+
+  // 4. Local development fallback only
   return `http://localhost:${port}`;
 }
 
@@ -69,12 +93,13 @@ export async function createApp({ dbPath } = {}) {
   await initStore(dbPath);
 
   const app = express();
+  app.set('trust proxy', 1);
   app.use(cors());
   app.use(express.json({ limit: '10mb' }));
   app.use('/uploads', express.static(UPLOADS_DIR));
 
-  app.get('/api/health', (_req, res) => {
-    const qrBaseUrl = resolveQrBaseUrl();
+  app.get('/api/health', (req, res) => {
+    const qrBaseUrl = resolveQrBaseUrl(req);
     res.json({
       ok: true,
       hasGroqKey: Boolean((process.env.GROQ_API_KEY || '').trim()),
@@ -105,10 +130,10 @@ export async function createApp({ dbPath } = {}) {
   });
 
   // --- Forms ---
-  app.get('/api/forms', requireAdmin, async (_req, res, next) => {
+  app.get('/api/forms', requireAdmin, async (req, res, next) => {
     try {
       const forms = await listForms();
-      res.json({ forms, qrBaseUrl: resolveQrBaseUrl() });
+      res.json({ forms, qrBaseUrl: resolveQrBaseUrl(req) });
     } catch (err) {
       next(err);
     }
@@ -120,7 +145,7 @@ export async function createApp({ dbPath } = {}) {
       if (!form) {
         return res.status(404).json({ error: 'Form not found.' });
       }
-      res.json({ form });
+      res.json({ form, qrBaseUrl: resolveQrBaseUrl(req) });
     } catch (err) {
       next(err);
     }
@@ -183,9 +208,10 @@ export async function createApp({ dbPath } = {}) {
         sourceImageUrls,
         questions
       });
-      const qrUrl = `${resolveQrBaseUrl()}/apply/${form.id}`;
+      const qrBaseUrl = resolveQrBaseUrl(req);
+      const qrUrl = `${qrBaseUrl}/apply/${form.id}`;
       console.log(`[QR] Form created: "${title}" → ${qrUrl}`);
-      res.status(201).json({ form });
+      res.status(201).json({ form, qrBaseUrl, qrUrl });
     } catch (err) {
       next(err);
     }
@@ -232,7 +258,7 @@ export async function createApp({ dbPath } = {}) {
         return res.status(404).json({ error: 'Form not found.' });
       }
       const submissions = await listSubmissions(req.params.id);
-      res.json({ form, submissions, qrBaseUrl: resolveQrBaseUrl() });
+      res.json({ form, submissions, qrBaseUrl: resolveQrBaseUrl(req) });
     } catch (err) {
       next(err);
     }

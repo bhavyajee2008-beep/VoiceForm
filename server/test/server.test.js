@@ -7,6 +7,7 @@ import { createApp, resolveQrBaseUrl } from '../index.js';
 import { isHindiOrEnglishOnly, normalizeDateExpression, normalizeMathExpression, normalizePhoneNumber, transcribeWithGroq } from '../whisper.js';
 import { convertFormToHighResImages, parseFormWithGemini, askGeminiHelp, getFieldPlacementsWithGemini } from '../gemini.js';
 import { extractFormId } from '../../client/src/utils/formLink.js';
+import { resolveClientQrBaseUrl } from '../../client/src/utils/qrUrl.js';
 import * as mupdf from 'mupdf';
 
 describe('VoiceForm API', () => {
@@ -367,18 +368,50 @@ describe('VoiceForm API', () => {
   it('resolveQrBaseUrl uses PUBLIC_URL in production and falls back to http://localhost:PORT', () => {
     const saved = {
       PUBLIC_URL: process.env.PUBLIC_URL,
+      RAILWAY_PUBLIC_DOMAIN: process.env.RAILWAY_PUBLIC_DOMAIN,
       PORT: process.env.PORT
     };
 
     try {
-      // PUBLIC_URL (e.g. Railway app URL) takes priority
-      process.env.PUBLIC_URL = 'https://voiceform.up.railway.app/';
-      assert.equal(resolveQrBaseUrl(), 'https://voiceform.up.railway.app');
+      // PUBLIC_URL (e.g. Railway PUBLIC_URL) takes highest priority
+      process.env.PUBLIC_URL = 'https://voiceform-production-c1165b3d.up.railway.app/';
+      process.env.RAILWAY_PUBLIC_DOMAIN = 'other.up.railway.app';
+      assert.equal(resolveQrBaseUrl(), 'https://voiceform-production-c1165b3d.up.railway.app');
 
-      // Without PUBLIC_URL, falls back to http://localhost:PORT
+      // Falls back to RAILWAY_PUBLIC_DOMAIN if PUBLIC_URL is unset
       process.env.PUBLIC_URL = '';
+      assert.equal(resolveQrBaseUrl(), 'https://other.up.railway.app');
+
+      // Falls back to forwarded non-localhost request host if env vars unset
+      process.env.RAILWAY_PUBLIC_DOMAIN = '';
+      const mockReq = {
+        protocol: 'http',
+        get: (header) =>
+          header.toLowerCase() === 'x-forwarded-host'
+            ? 'voiceform-production-c1165b3d.up.railway.app'
+            : header.toLowerCase() === 'x-forwarded-proto'
+            ? 'https'
+            : ''
+      };
+      assert.equal(resolveQrBaseUrl(mockReq), 'https://voiceform-production-c1165b3d.up.railway.app');
+
+      // Without PUBLIC_URL or deployed host, falls back to http://localhost:PORT for local dev
       process.env.PORT = '4000';
       assert.equal(resolveQrBaseUrl(), 'http://localhost:4000');
+
+      // Client helper never lets localhost override a live deployed browser origin
+      assert.equal(
+        resolveClientQrBaseUrl('https://voiceform-production-c1165b3d.up.railway.app', 'https://voiceform-production-c1165b3d.up.railway.app'),
+        'https://voiceform-production-c1165b3d.up.railway.app'
+      );
+      assert.equal(
+        resolveClientQrBaseUrl('http://localhost:3001', 'https://voiceform-production-c1165b3d.up.railway.app'),
+        'https://voiceform-production-c1165b3d.up.railway.app'
+      );
+      assert.equal(
+        resolveClientQrBaseUrl('http://localhost:3001', 'http://localhost:5173'),
+        'http://localhost:3001'
+      );
     } finally {
       for (const [k, v] of Object.entries(saved)) {
         if (v !== undefined) process.env[k] = v;
