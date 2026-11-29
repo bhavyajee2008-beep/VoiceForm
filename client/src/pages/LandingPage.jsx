@@ -64,17 +64,17 @@ export default function LandingPage() {
           <div className="card">
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '10px' }}>
               <span className="badge">04</span>
-              <h3 style={{ margin: 0, fontSize: '1.15rem' }}>Filled original PDF</h3>
+              <h3 style={{ margin: 0, fontSize: '1.15rem' }}>PDF &amp; instant delivery</h3>
             </div>
             <p style={{ margin: 0, color: 'var(--color-ink-secondary)' }}>
-              Completed answers are typed directly onto the original form layout for download and instant delivery to the dashboard.
+              Completed answers compile into a clean downloadable PDF summary and appear immediately in the institution dashboard.
             </p>
           </div>
         </section>
 
         <div style={{ display: 'flex', justifyContent: 'center', gap: '28px', marginTop: '48px', color: 'var(--color-ink-muted)', fontSize: '0.88rem' }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-            <FileText size={15} /> Original PDF Overlay
+            <FileText size={15} /> Instant PDF Summary
           </span>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
             <Sparkles size={15} /> Gemini Form Parsing

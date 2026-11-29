@@ -6,7 +6,7 @@
 [![Node.js](https://img.shields.io/badge/Node.js-20%2B-1A1A1A.svg)](https://nodejs.org/)
 [![React](https://img.shields.io/badge/React-19-1A1A1A.svg)](https://react.dev/)
 
-Official paper and PDF forms in India are often dense, English-heavy, and tedious to fill out on mobile screens. **VoiceForm** turns any uploaded PDF or scanned image form into a calm, guided **Hindi & English voice interview** accessible via a single QR code scan — and automatically overlays the applicant's confirmed answers back onto the original form layout as a ready-to-download PDF.
+Official paper and PDF forms in India are often dense, English-heavy, and tedious to fill out on mobile screens. **VoiceForm** turns any uploaded PDF or scanned image form into a calm, guided **Hindi & English voice interview** accessible via a single QR code scan or institution link — and compiles the applicant's confirmed answers into a clean, downloadable PDF summary with automatic delivery to the institution dashboard.
 
 ---
 
@@ -16,23 +16,23 @@ Official paper and PDF forms in India are often dense, English-heavy, and tediou
 - **Smart Form Upload & OCR:** Upload any PDF or scanned image (`PNG`, `JPG`, `WEBP`). PDFs are rendered at **300 DPI** (`mupdf` + `sharp`) and parsed by **Google Gemini (`gemini-3.5-flash`)** to extract every fillable question in exact order (`text`, `number`, `phone`, `date`, `checkbox`, `photo`, `document`).
 - **Interactive Draft Editor:** Review, edit, reorder, add, or remove extracted questions and hints before publishing, or create a form manually.
 - **Unique QR Code Generation:** Every published form gets a unique `/apply/:formId` QR code with one-click link copying and PNG download.
-- **Submissions Dashboard:** View applicant responses in real time and download filled PDFs straight from the dashboard.
+- **Submissions Dashboard:** View applicant responses in real time and download structured submission PDFs straight from the dashboard.
 
 ### 📱 Applicant Experience (Voice Interview)
-- **QR-to-Interview Flow:** Applicants scan the QR code on any mobile browser — no app install required.
+- **QR & Link-to-Interview Flow:** Applicants scan the QR code or paste an institution link on `/apply` in any mobile browser — no app install required.
 - **One Question Per Screen:** Warm editorial UI with large typography, thin progress bar (`Question X of Y`), and automatic question read-aloud via browser Text-to-Speech (`hi-IN` / `en-IN`).
 - **Dual Voice Input Modes (persisted in `localStorage`):**
-  - **Wispr Flow Mode (Default):** Auto-focused editable input ready for instant Wispr Flow dictation or typing.
-  - **Built-in Mic Mode:** High-clarity `128 kbps` Opus recording (`MediaRecorder`) transcribed by **Groq Whisper (`whisper-large-v3`)**.
+  - **Wispr Flow Mode (Default):** Captures system-wide Wispr Flow dictation seamlessly with a **`Confirm →`** button and an explicit `"Type manually"` option (suppressing mobile soft-keyboard auto-popups).
+  - **Built-in Mic Mode:** Tap-to-record `128 kbps` Opus recording (`MediaRecorder`) transcribed by **Groq Whisper (`whisper-large-v3`)**.
 - **Simultaneous Hindi, English & Hinglish Support:** Script validation ensures clean Hindi (Devanagari) / English (Latin) output without requiring a language selector.
 - **Indian-Context Normalization & Guards:**
   - Strict **10-digit Indian mobile number** validation and digit normalization.
   - Consistent **`DD Month YYYY`** date normalization (expanding abbreviations, Hindi months, spoken years, and numeric `DD/MM/YYYY`).
   - Spoken math & number normalization (`"twenty five"` → `"25"`, `"squared"` → `"²"`).
   - Voice **`skip`** detection (`"skip"`, `"next"`, `"स्किप"`, `"अगला"`).
-- **Full Applicant Control:** **Confirm**, **Redo**, **Previous**, **Skip**, inline editing, and camera/file **Upload** for photo and document questions.
+- **Full Applicant Control:** **Confirm**, **Redo**, **Previous**, **Skip**, explicit manual typing, and camera/file **Upload** for photo and document questions.
 - **Floating Gemini Help (`Help / मदद`):** Pauses TTS/recording, opens a slide-up bilingual chat drawer preloaded with the current form & question context, and supports multi-turn follow-ups in Hindi, English, or Hinglish.
-- **Filled Original Form PDF (`jsPDF`):** Gemini maps confirmed `question → answer` pairs to normalized `(x, y)` coordinates on the original form image, and `jsPDF` overlays typed answers directly onto the original layout (including Devanagari rendering) for download, Web Share, and automatic institution delivery.
+- **Submission Summary PDF (`jsPDF`):** Confirmed answers (including Devanagari text rendering and uploaded photo thumbnails) are compiled into a downloadable A4 PDF summary with Web Share support and automatic delivery to the institution dashboard.
 
 ---
 
@@ -43,10 +43,10 @@ Official paper and PDF forms in India are often dense, English-heavy, and tediou
 | **Frontend** | React 19, Vite 6, React Router 7 | Single-page mobile-first UI & institution dashboard |
 | **Typography & UI** | EB Garamond, Figtree, Noto Sans Devanagari, Lucide Icons, Canvas Confetti | Editorial design system with full Hindi/Latin support |
 | **QR Generation** | `qrcode.react` | Client-side QR rendering & PNG export |
-| **PDF Output** | `jsPDF` + HTML5 Canvas | Full-page original form overlay + Devanagari rendering |
+| **PDF Output** | `jsPDF` + HTML5 Canvas | Submission summary PDF generation + Devanagari text rendering |
 | **Backend** | Node.js, Express 4, Multer, CORS, Dotenv | REST API, file uploads, SPA hosting, HMAC admin sessions |
-| **Document Imaging** | `mupdf`, `sharp`, `ffmpeg-static` | 300 DPI PDF-to-PNG rendering, image normalization, WebM→WAV fallback |
-| **AI & Speech** | Google Gemini API (`gemini-3.5-flash`), Groq Whisper API (`whisper-large-v3`) | Form OCR/parsing, field placement, bilingual help, voice STT |
+| **Document Imaging** | `mupdf`, `sharp`, `ffmpeg-static` | 300 DPI PDF-to-PNG rendering for OCR, image normalization, WebM→WAV fallback |
+| **AI & Speech** | Google Gemini API (`gemini-3.5-flash`), Groq Whisper API (`whisper-large-v3`) | Form OCR/parsing, bilingual help assistant, voice STT |
 | **Deployment** | Railway (`NIXPACKS`) | Production build & HTTPS hosting |
 
 ---
@@ -75,17 +75,20 @@ voiceform/
 │       │   ├── ApplicantPage.jsx   # Voice interview screen (Wispr Flow + Built-in Mic)
 │       │   ├── DashboardPage.jsx   # Institution form upload & management
 │       │   ├── FormDetailPage.jsx  # Submissions viewer & PDF export
+│       │   ├── FormLinkPage.jsx    # Institution link entry screen (/apply)
 │       │   ├── LandingPage.jsx     # Editorial hero landing page
 │       │   └── LoginPage.jsx       # Institution login
 │       ├── utils/
-│       │   ├── pdf.js              # Original form coordinate overlay + summary fallback
+│       │   ├── formLink.js         # Link & form ID parser helper
+│       │   ├── pdf.js              # Submission summary PDF + Devanagari rendering
+│       │   ├── qrUrl.js            # PUBLIC_URL / runtime origin QR resolver
 │       │   └── tts.js              # Browser SpeechSynthesis wrapper (hi-IN / en-IN)
 │       ├── App.jsx
 │       ├── index.css               # Design tokens & responsive layout
 │       └── main.jsx
 ├── server/                         # Express backend & AI integrations
 │   ├── auth.js                     # HMAC-signed admin session tokens
-│   ├── gemini.js                   # Form OCR parser, field placement & bilingual help
+│   ├── gemini.js                   # Form OCR parser & bilingual help assistant
 │   ├── index.js                    # Express server, routes & static SPA hosting
 │   ├── store.js                    # JSON datastore (seeded with demo KYC form)
 │   ├── whisper.js                  # Groq Whisper STT, script lock, math/phone/date normalizers
@@ -156,7 +159,7 @@ Copy `.env.example` to `.env` and configure the following variables:
 | Variable | Required | Description |
 | :--- | :---: | :--- |
 | `GROQ_API_KEY` | Yes | Groq API key used by `whisper-large-v3` speech-to-text |
-| `GEMINI_API_KEY` | Yes | Google Gemini API key used for form OCR, coordinate placement, and Help assistant |
+| `GEMINI_API_KEY` | Yes | Google Gemini API key used for form OCR parsing and Help assistant |
 | `GEMINI_MODEL` | No | Gemini model identifier (defaults in code to `gemini-3.5-flash`) |
 | `ADMIN_USERNAME` | No | Institution admin login username (defaults in code to `admin`) |
 | `ADMIN_PASSWORD` | No | Institution admin login password (defaults in code to `voiceform123`) |
