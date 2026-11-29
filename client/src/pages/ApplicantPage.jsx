@@ -9,7 +9,8 @@ import {
   ChevronLeft,
   Mic,
   Square,
-  Keyboard
+  Keyboard,
+  ArrowRight
 } from 'lucide-react';
 import { api } from '../api/client';
 import { speakText, stopSpeaking } from '../utils/tts';
@@ -28,9 +29,9 @@ const SKIP_PHRASES = new Set([
 function getSavedInputMode() {
   try {
     const saved = localStorage.getItem(INPUT_MODE_KEY);
-    return saved === 'wispr' ? 'wispr' : 'mic';
+    return saved === 'mic' ? 'mic' : 'wispr';
   } catch {
-    return 'mic';
+    return 'wispr';
   }
 }
 
@@ -131,29 +132,42 @@ export default function ApplicantPage() {
   const isUploadQuestion =
     currentQuestion?.type === 'photo' || currentQuestion?.type === 'document';
 
-  const openManualInput = useCallback(() => {
-    setShowManualInput(true);
+  const focusTextarea = useCallback(() => {
     requestAnimationFrame(() => {
       const el = textareaRef.current;
       if (el) {
-        el.focus();
+        el.focus({ preventScroll: true });
         const len = el.value.length;
         el.setSelectionRange(len, len);
       }
     });
   }, []);
 
+  const openManualInput = useCallback(() => {
+    setShowManualInput(true);
+    focusTextarea();
+  }, [focusTextarea]);
+
   const readQuestionAloud = useCallback(
     (question) => {
       if (!question) return;
       cancelTtsRef.current();
       cleanupMicResources();
-      cancelTtsRef.current = speakText(question.text);
+      cancelTtsRef.current = speakText(question.text, {
+        onEnd: () => {
+          if (!helpOpenRef.current && inputMode === 'wispr') {
+            focusTextarea();
+          }
+        }
+      });
+      if (inputMode === 'wispr') {
+        focusTextarea();
+      }
     },
-    [cleanupMicResources]
+    [cleanupMicResources, focusTextarea, inputMode]
   );
 
-  // Read question aloud on question load (never auto-focus or open keyboard)
+  // Read question aloud on question load; in Wispr Flow mode keep box ready for automatic dictation
   useEffect(() => {
     setShowManualInput(false);
     if (!currentQuestion || completed || helpOpen) return;
@@ -168,12 +182,16 @@ export default function ApplicantPage() {
     if (nextMode === inputMode) return;
     cleanupMicResources();
     setMicPhase('idle');
+    setShowManualInput(false);
     setVoiceError('');
     setInputMode(nextMode);
     try {
       localStorage.setItem(INPUT_MODE_KEY, nextMode);
     } catch {
       // Ignore storage errors
+    }
+    if (nextMode === 'wispr' && !isUploadQuestion) {
+      focusTextarea();
     }
   };
 
@@ -391,8 +409,8 @@ export default function ApplicantPage() {
     }
     setTranscript('');
     setMicPhase('idle');
-    if (showManualInput) {
-      openManualInput();
+    if (inputMode === 'wispr' || showManualInput) {
+      focusTextarea();
     }
   };
 
@@ -597,8 +615,59 @@ export default function ApplicantPage() {
                 </div>
               )}
             </div>
+          ) : inputMode === 'wispr' ? (
+            /* Wispr Flow Mode (default): no Tap-to-Speak button — captures dictation automatically */
+            <div className="action-stack">
+              <div>
+                <textarea
+                  ref={textareaRef}
+                  className="textarea wispr-textarea"
+                  inputMode={showManualInput ? 'text' : 'none'}
+                  value={transcript}
+                  onChange={(e) => setTranscript(e.target.value)}
+                  placeholder="Speak naturally with Wispr Flow..."
+                  rows={4}
+                />
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '8px', gap: '10px', flexWrap: 'wrap' }}>
+                  <p className="wispr-hint" style={{ margin: 0, textAlign: 'left' }}>
+                    {showManualInput
+                      ? 'Keyboard enabled — type or dictate your answer'
+                      : 'Wispr Flow captures automatically when you speak'}
+                  </p>
+                  <button
+                    type="button"
+                    className="btn-link-subtle"
+                    onClick={() => (showManualInput ? setShowManualInput(false) : openManualInput())}
+                    style={{ padding: '4px 6px' }}
+                  >
+                    <Keyboard size={14} />
+                    <span>{showManualInput ? 'Hide keyboard' : 'Type manually'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="action-stack" style={{ marginTop: '4px' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-xl btn-block"
+                  onClick={handleConfirm}
+                  disabled={!canConfirm}
+                >
+                  <span>Confirm</span>
+                  <ArrowRight size={19} />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-redo btn-xl btn-block"
+                  onClick={handleRedo}
+                >
+                  <RotateCcw size={18} />
+                  <span>Redo</span>
+                </button>
+              </div>
+            </div>
           ) : showManualInput ? (
-            /* Explicit "Type manually" mode: only mounted and focused when user taps Type manually */
+            /* Built-in Mic + explicit "Type manually" override */
             <div className="action-stack">
               <div>
                 <textarea
@@ -606,11 +675,7 @@ export default function ApplicantPage() {
                   className="textarea wispr-textarea"
                   value={transcript}
                   onChange={(e) => setTranscript(e.target.value)}
-                  placeholder={
-                    inputMode === 'wispr'
-                      ? 'Dictate with Wispr Flow or type your answer'
-                      : 'Type your answer here'
-                  }
+                  placeholder="Type your answer here"
                   rows={4}
                 />
                 <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
@@ -631,8 +696,8 @@ export default function ApplicantPage() {
                   onClick={handleConfirm}
                   disabled={!canConfirm}
                 >
-                  <Check size={19} />
                   <span>Confirm</span>
+                  <ArrowRight size={19} />
                 </button>
                 <button
                   type="button"
@@ -645,7 +710,7 @@ export default function ApplicantPage() {
               </div>
             </div>
           ) : (
-            /* Default Voice-First Flow: NO input rendered or auto-focused, NO keyboard on mobile */
+            /* Built-in Mic Mode (primarily for mobile): tap-to-record -> preview -> Confirm -> */
             <div className="action-stack">
               {micPhase === 'recording' ? (
                 <button
@@ -664,16 +729,10 @@ export default function ApplicantPage() {
                 <button
                   type="button"
                   className="btn btn-primary btn-xl btn-block"
-                  onClick={inputMode === 'wispr' && !transcript ? openManualInput : handleStartMic}
+                  onClick={handleStartMic}
                 >
                   <Mic size={20} />
-                  <span>
-                    {inputMode === 'wispr' && !transcript
-                      ? 'Tap to Speak with Wispr Flow'
-                      : transcript
-                      ? 'Record Again'
-                      : 'Start Recording'}
-                  </span>
+                  <span>{transcript ? 'Record Again' : 'Start Recording'}</span>
                 </button>
               )}
 
@@ -692,8 +751,8 @@ export default function ApplicantPage() {
                     onClick={handleConfirm}
                     disabled={!canConfirm}
                   >
-                    <Check size={19} />
                     <span>Confirm</span>
+                    <ArrowRight size={19} />
                   </button>
                   <button
                     type="button"
