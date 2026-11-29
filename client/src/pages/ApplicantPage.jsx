@@ -8,7 +8,8 @@ import {
   SkipForward,
   ChevronLeft,
   Mic,
-  Square
+  Square,
+  Keyboard
 } from 'lucide-react';
 import { api } from '../api/client';
 import { speakText, stopSpeaking } from '../utils/tts';
@@ -27,9 +28,9 @@ const SKIP_PHRASES = new Set([
 function getSavedInputMode() {
   try {
     const saved = localStorage.getItem(INPUT_MODE_KEY);
-    return saved === 'mic' ? 'mic' : 'wispr';
+    return saved === 'wispr' ? 'wispr' : 'mic';
   } catch {
-    return 'wispr';
+    return 'mic';
   }
 }
 
@@ -50,6 +51,7 @@ export default function ApplicantPage() {
   // Answer & Built-in Mic state: idle | recording | transcribing | review
   const [micPhase, setMicPhase] = useState('idle');
   const [transcript, setTranscript] = useState('');
+  const [showManualInput, setShowManualInput] = useState(false);
   const [voiceError, setVoiceError] = useState('');
 
   // File upload state for photo/document questions
@@ -129,7 +131,8 @@ export default function ApplicantPage() {
   const isUploadQuestion =
     currentQuestion?.type === 'photo' || currentQuestion?.type === 'document';
 
-  const focusAnswerBox = useCallback(() => {
+  const openManualInput = useCallback(() => {
+    setShowManualInput(true);
     requestAnimationFrame(() => {
       const el = textareaRef.current;
       if (el) {
@@ -145,32 +148,14 @@ export default function ApplicantPage() {
       if (!question) return;
       cancelTtsRef.current();
       cleanupMicResources();
-
-      const uploadField = question.type === 'photo' || question.type === 'document';
-      if (uploadField) {
-        cancelTtsRef.current = speakText(question.text);
-        return;
-      }
-
-      cancelTtsRef.current = speakText(question.text, {
-        onEnd: () => {
-          if (helpOpenRef.current) return;
-          if (inputMode === 'wispr') {
-            focusAnswerBox();
-          }
-        }
-      });
-
-      // Ensure textarea is focused right away in Wispr Flow mode too
-      if (inputMode === 'wispr') {
-        focusAnswerBox();
-      }
+      cancelTtsRef.current = speakText(question.text);
     },
-    [cleanupMicResources, focusAnswerBox, inputMode]
+    [cleanupMicResources]
   );
 
-  // Read question aloud on question load
+  // Read question aloud on question load (never auto-focus or open keyboard)
   useEffect(() => {
+    setShowManualInput(false);
     if (!currentQuestion || completed || helpOpen) return;
     readQuestionAloud(currentQuestion);
     return () => {
@@ -189,9 +174,6 @@ export default function ApplicantPage() {
       localStorage.setItem(INPUT_MODE_KEY, nextMode);
     } catch {
       // Ignore storage errors
-    }
-    if (nextMode === 'wispr' && !isUploadQuestion) {
-      focusAnswerBox();
     }
   };
 
@@ -333,6 +315,7 @@ export default function ApplicantPage() {
     cancelTtsRef.current();
     stopSpeaking();
     setTranscript('');
+    setShowManualInput(false);
     setVoiceError('');
     setUploadedFile(null);
     setMicPhase('idle');
@@ -407,10 +390,9 @@ export default function ApplicantPage() {
       return;
     }
     setTranscript('');
-    if (inputMode === 'wispr') {
-      focusAnswerBox();
-    } else {
-      setMicPhase('idle');
+    setMicPhase('idle');
+    if (showManualInput) {
+      openManualInput();
     }
   };
 
@@ -615,8 +597,8 @@ export default function ApplicantPage() {
                 </div>
               )}
             </div>
-          ) : inputMode === 'wispr' ? (
-            /* Wispr Flow Mode (default): auto-focused editable textarea */
+          ) : showManualInput ? (
+            /* Explicit "Type manually" mode: only mounted and focused when user taps Type manually */
             <div className="action-stack">
               <div>
                 <textarea
@@ -624,11 +606,22 @@ export default function ApplicantPage() {
                   className="textarea wispr-textarea"
                   value={transcript}
                   onChange={(e) => setTranscript(e.target.value)}
-                  placeholder="Activate Wispr Flow and speak your answer"
+                  placeholder={
+                    inputMode === 'wispr'
+                      ? 'Dictate with Wispr Flow or type your answer'
+                      : 'Type your answer here'
+                  }
                   rows={4}
-                  autoFocus
                 />
-                <p className="wispr-hint">Activate Wispr Flow and speak</p>
+                <div style={{ display: 'flex', justifyContent: 'center', marginTop: '8px' }}>
+                  <button
+                    type="button"
+                    className="btn-link-subtle"
+                    onClick={() => setShowManualInput(false)}
+                  >
+                    Back to voice mode
+                  </button>
+                </div>
               </div>
 
               <div className="action-stack" style={{ marginTop: '4px' }}>
@@ -652,7 +645,7 @@ export default function ApplicantPage() {
               </div>
             </div>
           ) : (
-            /* Built-in Mic Mode: manual Record / Stop -> /api/transcribe -> editable textarea */
+            /* Default Voice-First Flow: NO input rendered or auto-focused, NO keyboard on mobile */
             <div className="action-stack">
               {micPhase === 'recording' ? (
                 <button
@@ -671,23 +664,27 @@ export default function ApplicantPage() {
                 <button
                   type="button"
                   className="btn btn-primary btn-xl btn-block"
-                  onClick={handleStartMic}
+                  onClick={inputMode === 'wispr' && !transcript ? openManualInput : handleStartMic}
                 >
                   <Mic size={20} />
-                  <span>{transcript ? 'Record Again' : 'Start Recording'}</span>
+                  <span>
+                    {inputMode === 'wispr' && !transcript
+                      ? 'Tap to Speak with Wispr Flow'
+                      : transcript
+                      ? 'Record Again'
+                      : 'Start Recording'}
+                  </span>
                 </button>
               )}
 
-              {(transcript || micPhase === 'review') && (
+              {transcript && (
                 <div className="action-stack">
-                  <textarea
-                    ref={textareaRef}
-                    className="textarea wispr-textarea"
-                    value={transcript}
-                    onChange={(e) => setTranscript(e.target.value)}
-                    placeholder="Your transcribed answer will appear here"
-                    rows={3}
-                  />
+                  <div className="answer-preview-box" aria-live="polite">
+                    <span className="eyebrow" style={{ display: 'block', marginBottom: '6px' }}>
+                      Your Answer
+                    </span>
+                    <div className="answer-preview-text">{transcript}</div>
+                  </div>
 
                   <button
                     type="button"
@@ -708,6 +705,17 @@ export default function ApplicantPage() {
                   </button>
                 </div>
               )}
+
+              <div style={{ display: 'flex', justifyContent: 'center', marginTop: '2px' }}>
+                <button
+                  type="button"
+                  className="btn-link-subtle"
+                  onClick={openManualInput}
+                >
+                  <Keyboard size={14} />
+                  <span>Type manually</span>
+                </button>
+              </div>
             </div>
           )}
 

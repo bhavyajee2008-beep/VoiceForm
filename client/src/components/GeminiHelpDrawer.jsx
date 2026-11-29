@@ -160,7 +160,6 @@ export default function GeminiHelpDrawer({
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
                 placeholder="Ask in Hindi or English..."
-                autoFocus
               />
               <button
                 type="submit"
