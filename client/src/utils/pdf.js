@@ -51,39 +51,6 @@ function renderTextBlockAsDataUrl(text, maxWidthPx = 680, fontSize = 24, color =
   };
 }
 
-function renderTransparentTextAsDataUrl(text, fontSizePx = 22, color = '#0a0a0a') {
-  const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d');
-  const font = `500 ${fontSizePx}px "Noto Sans Devanagari", "Noto Sans", Arial, sans-serif`;
-  ctx.font = font;
-
-  const str = String(text || '');
-  const measured = Math.ceil(ctx.measureText(str).width);
-  canvas.width = Math.max(measured + 12, 24);
-  canvas.height = Math.round(fontSizePx * 1.4);
-
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.font = font;
-  ctx.fillStyle = color;
-  ctx.textBaseline = 'middle';
-  ctx.fillText(str, 2, canvas.height / 2);
-
-  return {
-    dataUrl: canvas.toDataURL('image/png'),
-    widthPx: canvas.width,
-    heightPx: canvas.height
-  };
-}
-
-function getImageDimensions(dataUrl) {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => resolve({ width: img.naturalWidth || 1000, height: img.naturalHeight || 1414 });
-    img.onerror = () => resolve({ width: 1000, height: 1414 });
-    img.src = dataUrl;
-  });
-}
-
 async function fetchImageAsDataUrl(url) {
   try {
     const res = await fetch(url);
@@ -101,76 +68,7 @@ async function fetchImageAsDataUrl(url) {
   }
 }
 
-export async function generateSubmissionPdf({
-  formTitle,
-  submissionId,
-  submittedAt,
-  answers,
-  sourceImageUrl,
-  sourceImageUrls,
-  placements
-}) {
-  const bgUrls = Array.isArray(sourceImageUrls) && sourceImageUrls.length > 0
-    ? sourceImageUrls
-    : sourceImageUrl
-    ? [sourceImageUrl]
-    : [];
-
-  if (bgUrls.length > 0 && Array.isArray(placements) && placements.length > 0) {
-    const loadedPages = [];
-    for (const url of bgUrls) {
-      const img = await fetchImageAsDataUrl(url);
-      if (img?.dataUrl) {
-        const dims = await getImageDimensions(img.dataUrl);
-        loadedPages.push({ ...img, ...dims });
-      }
-    }
-
-    if (loadedPages.length > 0) {
-      const firstPage = loadedPages[0];
-      const pageW = 210; // A4 width in mm
-      const firstPageH = pageW * (firstPage.height / firstPage.width);
-      const doc = new jsPDF({
-        unit: 'mm',
-        format: [pageW, firstPageH],
-        orientation: pageW > firstPageH ? 'l' : 'p'
-      });
-
-      for (let pageIdx = 0; pageIdx < loadedPages.length; pageIdx++) {
-        const bg = loadedPages[pageIdx];
-        const pageH = pageW * (bg.height / bg.width);
-        if (pageIdx > 0) {
-          doc.addPage([pageW, pageH], pageW > pageH ? 'l' : 'p');
-        }
-
-        const format = bg.mimeType.includes('png') ? 'PNG' : 'JPEG';
-        doc.addImage(bg.dataUrl, format, 0, 0, pageW, pageH);
-
-        const pagePlacements = placements.filter((p) => (Number.isInteger(p?.page) ? p.page : 0) === pageIdx);
-        for (const item of pagePlacements) {
-          const text = String(item?.answer || '').trim();
-          if (!text) continue;
-          const xMm = Math.min(0.98, Math.max(0.01, Number(item.x) || 0)) * pageW;
-          const yMm = Math.min(0.98, Math.max(0.01, Number(item.y) || 0)) * pageH;
-
-          if (hasNonAscii(text)) {
-            const overlay = renderTransparentTextAsDataUrl(text, 24, '#0a0a0a');
-            const heightMm = 5.2;
-            const widthMm = heightMm * (overlay.widthPx / overlay.heightPx);
-            doc.addImage(overlay.dataUrl, 'PNG', xMm, yMm - heightMm / 2, widthMm, heightMm);
-          } else {
-            doc.setFont('helvetica', 'normal');
-            doc.setFontSize(11);
-            doc.setTextColor(10, 10, 10);
-            doc.text(text, xMm, yMm, { baseline: 'middle' });
-          }
-        }
-      }
-
-      return doc;
-    }
-  }
-
+export async function generateSubmissionPdf({ formTitle, submissionId, submittedAt, answers }) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
@@ -268,21 +166,24 @@ export async function generateSubmissionPdf({
   return doc;
 }
 
+function buildSafeFilename(formTitle) {
+  return (
+    (formTitle || 'voiceform-submission')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'voiceform'
+  );
+}
+
 export async function downloadSubmissionPdf(payload) {
   const doc = await generateSubmissionPdf(payload);
-  const safeName = (payload.formTitle || 'voiceform-submission')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
-  doc.save(`${safeName || 'voiceform'}-${payload.submissionId || 'copy'}.pdf`);
+  const safeName = buildSafeFilename(payload.formTitle);
+  doc.save(`${safeName}-${payload.submissionId || 'copy'}.pdf`);
 }
 
 export async function buildSubmissionPdfFile(payload) {
   const doc = await generateSubmissionPdf(payload);
   const blob = doc.output('blob');
-  const safeName = (payload.formTitle || 'voiceform-submission')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
-  return new File([blob], `${safeName || 'voiceform'}.pdf`, { type: 'application/pdf' });
+  const safeName = buildSafeFilename(payload.formTitle);
+  return new File([blob], `${safeName}.pdf`, { type: 'application/pdf' });
 }

@@ -23,17 +23,15 @@ import {
   requireAdmin,
   getAdminCredentials
 } from './auth.js';
-import { parseFormWithGemini, askGeminiHelp, getFieldPlacementsWithGemini } from './gemini.js';
+import { parseFormWithGemini, askGeminiHelp } from './gemini.js';
 import { transcribeWithGroq } from './whisper.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UPLOADS_DIR = path.join(__dirname, 'uploads');
 const APPLICANT_UPLOADS_DIR = path.join(UPLOADS_DIR, 'applicant');
-const FORM_TEMPLATES_DIR = path.join(UPLOADS_DIR, 'forms');
 const CLIENT_DIST_DIR = path.resolve(__dirname, '..', 'client', 'dist');
 
 fs.mkdirSync(APPLICANT_UPLOADS_DIR, { recursive: true });
-fs.mkdirSync(FORM_TEMPLATES_DIR, { recursive: true });
 
 function isLocalHostname(hostname = '') {
   const clean = String(hostname || '').trim().toLowerCase().split(':')[0];
@@ -167,28 +165,13 @@ export async function createApp({ dbPath } = {}) {
         return res.status(400).json({ error: 'Only PDF, PNG, JPG, or WEBP files are supported.' });
       }
 
-      const parsed = await parseFormWithGemini({
+      const draft = await parseFormWithGemini({
         buffer: req.file.buffer,
         mimeType: req.file.mimetype,
         originalName: req.file.originalname
       });
 
-      const templateKey = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
-      const sourceImageUrls = [];
-      for (let i = 0; i < (parsed.pageImages || []).length; i++) {
-        const filename = `${templateKey}-p${i + 1}.png`;
-        await fs.promises.writeFile(path.join(FORM_TEMPLATES_DIR, filename), parsed.pageImages[i]);
-        sourceImageUrls.push(`/uploads/forms/${filename}`);
-      }
-
-      const { pageImages: _omitBuffers, ...draftMeta } = parsed;
-      res.json({
-        draft: {
-          ...draftMeta,
-          sourceImageUrl: sourceImageUrls[0] || '',
-          sourceImageUrls
-        }
-      });
+      res.json({ draft });
     } catch (err) {
       next(err);
     }
@@ -196,7 +179,7 @@ export async function createApp({ dbPath } = {}) {
 
   app.post('/api/forms', requireAdmin, async (req, res, next) => {
     try {
-      const { title, description, sourceFileName, sourceImageUrl, sourceImageUrls, questions } = req.body || {};
+      const { title, description, sourceFileName, questions } = req.body || {};
       if (!title || !Array.isArray(questions) || questions.length === 0) {
         return res.status(400).json({ error: 'Form title and at least one question are required.' });
       }
@@ -204,8 +187,6 @@ export async function createApp({ dbPath } = {}) {
         title,
         description,
         sourceFileName,
-        sourceImageUrl,
-        sourceImageUrls,
         questions
       });
       const qrBaseUrl = resolveQrBaseUrl(req);
@@ -290,44 +271,13 @@ export async function createApp({ dbPath } = {}) {
       if (!Array.isArray(answers) || answers.length === 0) {
         return res.status(400).json({ error: 'At least one confirmed answer is required.' });
       }
-      const form = await getForm(req.params.id);
-      if (!form) {
-        return res.status(404).json({ error: 'Form not found.' });
-      }
-
-      const imageUrls = Array.isArray(form.sourceImageUrls) && form.sourceImageUrls.length > 0
-        ? form.sourceImageUrls
-        : form.sourceImageUrl
-        ? [form.sourceImageUrl]
-        : [];
-
-      let placements = [];
-      if (imageUrls.length > 0) {
-        try {
-          const buffers = [];
-          for (const relUrl of imageUrls) {
-            const safeName = path.basename(relUrl);
-            const fullPath = path.join(FORM_TEMPLATES_DIR, safeName);
-            if (fs.existsSync(fullPath)) {
-              buffers.push(await fs.promises.readFile(fullPath));
-            }
-          }
-          if (buffers.length > 0) {
-            placements = await getFieldPlacementsWithGemini({
-              formImageBuffers: buffers,
-              answers
-            });
-          }
-        } catch (err) {
-          console.warn(`[PDF] Gemini field placement skipped (${err?.message || err})`);
-        }
-      }
-
       const submission = await createSubmission({
         formId: req.params.id,
-        answers,
-        placements
+        answers
       });
+      if (!submission) {
+        return res.status(404).json({ error: 'Form not found.' });
+      }
       res.status(201).json({ submission });
     } catch (err) {
       next(err);

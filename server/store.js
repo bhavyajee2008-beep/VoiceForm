@@ -126,8 +126,6 @@ export async function createForm({
   title,
   description = '',
   sourceFileName = '',
-  sourceImageUrl = '',
-  sourceImageUrls = [],
   questions
 }) {
   const db = await readDb();
@@ -141,18 +139,11 @@ export async function createForm({
     hint: String(q.hint || '').trim()
   })).filter((q) => q.text.length > 0);
 
-  const normalizedImageUrls = Array.isArray(sourceImageUrls)
-    ? sourceImageUrls.map((u) => String(u || '').trim()).filter(Boolean)
-    : [];
-  const primaryImageUrl = String(sourceImageUrl || normalizedImageUrls[0] || '').trim();
-
   const newForm = {
     id,
     title: String(title || 'Untitled Form').trim(),
     description: String(description || '').trim(),
     sourceFileName: String(sourceFileName || '').trim(),
-    sourceImageUrl: primaryImageUrl,
-    sourceImageUrls: normalizedImageUrls.length > 0 ? normalizedImageUrls : primaryImageUrl ? [primaryImageUrl] : [],
     createdAt: new Date().toISOString(),
     questions: normalizedQuestions
   };
@@ -212,7 +203,7 @@ export async function listSubmissions(formId = null) {
   return [...items].sort((a, b) => new Date(b.submittedAt) - new Date(a.submittedAt));
 }
 
-export async function createSubmission({ formId, answers, placements = [] }) {
+export async function createSubmission({ formId, answers }) {
   const db = await readDb();
   const form = db.forms.find((f) => f.id === formId);
   if (!form) return null;
@@ -222,8 +213,7 @@ export async function createSubmission({ formId, answers, placements = [] }) {
     formId,
     formTitle: form.title,
     submittedAt: new Date().toISOString(),
-    answers: Array.isArray(answers) ? answers : [],
-    placements: Array.isArray(placements) ? placements : []
+    answers: Array.isArray(answers) ? answers : []
   };
 
   db.submissions.unshift(submission);

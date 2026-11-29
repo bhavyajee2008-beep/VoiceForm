@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createApp, resolveQrBaseUrl } from '../index.js';
 import { isHindiOrEnglishOnly, normalizeDateExpression, normalizeMathExpression, normalizePhoneNumber, transcribeWithGroq } from '../whisper.js';
-import { convertFormToHighResImages, parseFormWithGemini, askGeminiHelp, getFieldPlacementsWithGemini } from '../gemini.js';
+import { convertFormToHighResImages, parseFormWithGemini, askGeminiHelp } from '../gemini.js';
 import { extractFormId } from '../../client/src/utils/formLink.js';
 import { resolveClientQrBaseUrl } from '../../client/src/utils/qrUrl.js';
 import * as mupdf from 'mupdf';
@@ -468,60 +468,6 @@ describe('VoiceForm API', () => {
     } finally {
       process.env.GEMINI_API_KEY = prevGemini;
       if (prevModel !== undefined) process.env.GEMINI_MODEL = prevModel;
-    }
-  });
-
-  it('getFieldPlacementsWithGemini sends form image + Q&A pairs and returns normalized coordinates', async () => {
-    const prevGemini = process.env.GEMINI_API_KEY;
-    process.env.GEMINI_API_KEY = 'test-gemini-key';
-
-    try {
-      let capturedInlineMime = '';
-      let capturedPrompt = '';
-
-      const mockFetchPlace = async (_url, init) => {
-        const body = JSON.parse(init.body);
-        capturedInlineMime = body.contents?.[0]?.parts?.[0]?.inlineData?.mimeType || '';
-        capturedPrompt = body.contents?.[0]?.parts?.[1]?.text || '';
-        return new Response(
-          JSON.stringify({
-            candidates: [
-              {
-                content: {
-                  parts: [
-                    {
-                      text: JSON.stringify([
-                        { answer: 'Bhavya Jain', x: 0.32, y: 0.18, page: 0 },
-                        { answer: '9876543210', x: 1.5, y: -0.2, page: 0 }
-                      ])
-                    }
-                  ]
-                }
-              }
-            ]
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        );
-      };
-
-      const placements = await getFieldPlacementsWithGemini({
-        formImageBuffers: [Buffer.from('fake-png-bytes')],
-        answers: [
-          { questionText: 'Full Name', value: 'Bhavya Jain' },
-          { questionText: 'Mobile Number', value: '9876543210' },
-          { questionText: 'Optional Field', value: 'Skipped', skipped: true }
-        ],
-        fetchImpl: mockFetchPlace
-      });
-
-      assert.equal(capturedInlineMime, 'image/png');
-      assert.ok(capturedPrompt.includes('"Full Name" -> "Bhavya Jain"'));
-      assert.ok(!capturedPrompt.includes('Optional Field'));
-      assert.equal(placements.length, 2);
-      assert.deepEqual(placements[0], { answer: 'Bhavya Jain', x: 0.32, y: 0.18, page: 0 });
-      assert.deepEqual(placements[1], { answer: '9876543210', x: 0.98, y: 0.01, page: 0 });
-    } finally {
-      process.env.GEMINI_API_KEY = prevGemini;
     }
   });
 

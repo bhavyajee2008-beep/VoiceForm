@@ -5,7 +5,6 @@ import { downloadSubmissionPdf, buildSubmissionPdfFile } from '../utils/pdf';
 
 export default function CelebrationScreen({
   formTitle,
-  sourceImageUrls = [],
   submission,
   answers,
   submitStatus,
@@ -33,9 +32,7 @@ export default function CelebrationScreen({
     formTitle,
     submissionId: submission?.id || 'local-copy',
     submittedAt: submission?.submittedAt || new Date().toISOString(),
-    answers,
-    sourceImageUrls,
-    placements: submission?.placements || []
+    answers
   };
 
   const handleDownload = async () => {

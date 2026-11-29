@@ -108,9 +108,7 @@ export default function FormDetailPage() {
                               formTitle: form.title,
                               submissionId: sub.id,
                               submittedAt: sub.submittedAt,
-                              answers: sub.answers,
-                              sourceImageUrls: form.sourceImageUrls || (form.sourceImageUrl ? [form.sourceImageUrl] : []),
-                              placements: sub.placements || []
+                              answers: sub.answers
                             })
                           }
                         >

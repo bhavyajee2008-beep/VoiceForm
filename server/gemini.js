@@ -158,8 +158,7 @@ export async function parseFormWithGemini({
         title: titleFromObj || originalName.replace(/\.[^.]+$/, '') || 'Uploaded Form',
         description: descFromObj,
         sourceFileName: originalName,
-        questions,
-        pageImages
+        questions
       };
     } catch (err) {
       lastError = err;
@@ -226,114 +225,4 @@ export async function askGeminiHelp({
   }
 
   return { reply };
-}
-
-const PLACEMENT_SYSTEM_INSTRUCTION =
-  'You are an expert at filling out Indian official forms accurately. You will be given the scanned form image(s) and a list of confirmed applicant answers as question-to-answer pairs. For each answered question, locate the exact blank fillable line, box, or area on the form where that answer belongs. Return ONLY a JSON array of objects, each with: "answer" (string, exact answer text), "x" (number from 0 to 1, fraction of page width from the left edge where typing should start), "y" (number from 0 to 1, fraction of page height from the top edge at the vertical center of the fillable line/box), and "page" (0-based integer page index, default 0). Do not include skipped or empty answers, and do not add extra text outside the JSON array.';
-
-/**
- * Asks Gemini to determine normalized (x, y) placement coordinates (0..1) on the
- * original form image(s) for each confirmed answer.
- */
-export async function getFieldPlacementsWithGemini({
-  formImageBuffers = [],
-  answers = [],
-  fetchImpl = fetch
-}) {
-  const { apiKey, model } = getGeminiConfig();
-  if (!apiKey) {
-    throw createConfigError('GEMINI_API_KEY is not configured. Add it to your .env file to place answers on the form.');
-  }
-
-  if (!Array.isArray(formImageBuffers) || formImageBuffers.length === 0) {
-    return [];
-  }
-
-  const pairs = (answers || [])
-    .filter((a) => !a?.skipped && String(a?.value || '').trim().length > 0 && String(a?.value || '').trim() !== 'Skipped')
-    .map((a) => ({
-      question: String(a.questionText || '').trim(),
-      answer: String(a.fileName ? `[File: ${a.fileName}]` : a.value).trim()
-    }))
-    .filter((p) => p.question && p.answer);
-
-  if (pairs.length === 0) {
-    return [];
-  }
-
-  const imageParts = formImageBuffers.map((buf) => ({
-    inlineData: {
-      mimeType: 'image/png',
-      data: Buffer.isBuffer(buf) ? buf.toString('base64') : Buffer.from(buf).toString('base64')
-    }
-  }));
-
-  const promptText = [
-    `Confirmed applicant answers (question -> answer):`,
-    ...pairs.map((p, idx) => `${idx + 1}. "${p.question}" -> "${p.answer}"`),
-    '',
-    'Return a JSON array of placements: [{ "answer": "...", "x": 0.32, "y": 0.18, "page": 0 }]'
-  ].join('\n');
-
-  const response = await fetchImpl(
-    `${GEMINI_BASE}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: PLACEMENT_SYSTEM_INSTRUCTION }] },
-        contents: [
-          {
-            role: 'user',
-            parts: [...imageParts, { text: promptText }]
-          }
-        ],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: 'application/json'
-        }
-      })
-    }
-  );
-
-  if (!response.ok) {
-    const errText = await response.text();
-    const err = new Error(`Gemini field placement failed (${response.status}): ${errText}`);
-    err.statusCode = response.status >= 400 && response.status < 500 ? 400 : 502;
-    throw err;
-  }
-
-  const data = await response.json();
-  const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!rawText) {
-    return [];
-  }
-
-  let parsed;
-  try {
-    parsed = JSON.parse(rawText);
-  } catch {
-    const match = rawText.match(/\[[\s\S]*\]/);
-    if (!match) return [];
-    parsed = JSON.parse(match[0]);
-  }
-
-  const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.placements) ? parsed.placements : [];
-  const maxPage = Math.max(0, formImageBuffers.length - 1);
-
-  return list
-    .map((item) => {
-      const answer = String(item?.answer ?? '').trim();
-      const x = Number(item?.x);
-      const y = Number(item?.y);
-      const page = Number.isInteger(item?.page) ? item.page : 0;
-      if (!answer || !Number.isFinite(x) || !Number.isFinite(y)) return null;
-      return {
-        answer,
-        x: Math.min(0.98, Math.max(0.01, x)),
-        y: Math.min(0.98, Math.max(0.01, y)),
-        page: Math.min(maxPage, Math.max(0, page))
-      };
-    })
-    .filter(Boolean);
 }

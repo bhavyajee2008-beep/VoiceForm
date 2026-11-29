@@ -469,7 +469,6 @@ export default function ApplicantPage() {
     return (
       <CelebrationScreen
         formTitle={form.title}
-        sourceImageUrls={form.sourceImageUrls || (form.sourceImageUrl ? [form.sourceImageUrl] : [])}
         submission={submission}
         answers={answers}
         submitStatus={submitStatus}
